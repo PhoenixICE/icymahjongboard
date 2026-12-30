@@ -352,6 +352,19 @@
     .resize-handle.s { bottom: -6px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
     .resize-handle.w { top: 50%; left: -6px; transform: translateY(-50%); cursor: ew-resize; }
     .resize-handle.e { top: 50%; right: -6px; transform: translateY(-50%); cursor: ew-resize; }
+    #board-notice {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 14px;
+      background: #222;
+      color: white;
+      border-radius: 3px;
+      font-size: 0.9em;
+      cursor: pointer;
+      z-index: 200;
+    }
   </style>
 </head>
 <body>
@@ -390,6 +403,7 @@
       <button class="tool-button" id="rotate-button">Rotate (R)</button>
       <button type="button" class="tool-button" id="undo-button" disabled>Undo</button>
       <button type="button" class="tool-button" id="redo-button" disabled>Redo</button>
+      <button type="button" class="tool-button" id="share-button" title="Copy a link that opens this board">Share Link</button>
       <button type="button" class="tool-button" id="help-button" aria-haspopup="dialog" aria-controls="help-dialog">Help</button>
     </div>
     <div id="tile-palette"></div>
@@ -424,6 +438,7 @@
   </div>
   <div id="board">
     <div id="selection-box" class="selection-box"></div>
+    <div id="board-notice" title="Click to dismiss" hidden></div>
     <svg id="arrow-preview" class="arrow-preview">
       <defs>
         <marker id="preview-arrowhead" markerWidth="10" markerHeight="7" 
@@ -477,6 +492,8 @@
     const rotateButton = document.getElementById('rotate-button');
     const undoButton = document.getElementById('undo-button');
     const redoButton = document.getElementById('redo-button');
+    const shareButton = document.getElementById('share-button');
+    const boardNotice = document.getElementById('board-notice');
     let currentTool = 'select';
     
     const textOptionsPanel = document.getElementById('text-options');
@@ -1454,6 +1471,370 @@
         updateStateButton.style.display = loadStateSelect.value ? 'block' : 'none';
     });
 
+    // --- SHARE LINKS ---
+    // The whole board travels in the URL after '#', so no server is needed. To keep links
+    // short, the board is written as a series of choices, each with a guess of how likely
+    // every option is. Expected options (the next tile sits right beside the last one) cost
+    // almost nothing, surprising ones cost more. codeBoard() describes the board once and is
+    // used both to write and to read links, so the two can never disagree.
+    //
+    // Changing codeBoard(), or what it relies on (GRID_SIZE, tile sizes, TILE_LIMITS, the
+    // order of tileImages), breaks links people have already posted. Adding new tiles to
+    // the end of tileImages is fine.
+    const SHARE_SITE = 'https://phoenixice.github.io/icymahjongboard/';
+    const SHARE_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const SHARE_END = 97n; // What is left after reading a whole link; anything else means it is damaged
+    const SHARE_MAX_CHOICES = 200000; // Stops a damaged link from being read forever
+    const SHARE_FACE_SLOTS = 64; // Room for tiles added later
+    const SHARE_ARROW_TOLERANCE = 1.5; // How far, in pixels, a shared arrow may stray from the drawn one
+    // Most common first
+    const SHARE_LETTERS = ' etaoinsrhldcumfpgwybvkxjqz\n0123456789.,!?-+/:()\'"ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    // Whole-number weights that shrink from `first` by the given fraction, never below 1
+    function shrinkingWeights(length, first, numerator, denominator) {
+        const weights = [first];
+        while (weights.length < length) {
+            weights.push(Math.max(1, Math.floor(weights[weights.length - 1] * numerator / denominator)));
+        }
+        return weights;
+    }
+    const SHARE_LETTER_WEIGHTS = shrinkingWeights(SHARE_LETTERS.length, 60, 9, 10);
+    const SHARE_GAP_WEIGHTS = shrinkingWeights(SHARE_FACE_SLOTS, 32, 3, 4);
+
+    // Packs choices into one huge number (asymmetric numeral systems). Every method takes the
+    // value to write and returns it; when reading, the argument is ignored and the value
+    // comes from the link.
+    class ShareCoder {
+        constructor(code) {
+            this.reading = code !== undefined;
+            this.choices = [];
+            this.choiceCount = 0;
+            this.learned = {};
+            this.packed = 0n;
+            for (const digit of code ?? '') {
+                if (!SHARE_DIGITS.includes(digit)) throw new Error('Unexpected character in share link');
+                this.packed = this.packed * 64n + BigInt(SHARE_DIGITS.indexOf(digit));
+            }
+        }
+        // One of several options, where weights[i] is how likely option i is
+        choose(value, weights) {
+            const total = weights.reduce((sum, weight) => sum + weight, 0);
+            let start = 0;
+            if (this.reading) {
+                if (++this.choiceCount > SHARE_MAX_CHOICES) throw new Error('Share link never ends');
+                const spot = Number(this.packed % BigInt(total));
+                value = 0;
+                while (start + weights[value] <= spot) start += weights[value++];
+                this.packed = this.packed / BigInt(total) * BigInt(weights[value]) + BigInt(spot - start);
+            } else {
+                for (let i = 0; i < value; i++) start += weights[i];
+                this.choices.push([weights[value], start, total]);
+            }
+            return value;
+        }
+        // A number from 0 to size - 1, all equally likely
+        pick(value, size) {
+            if (this.reading) {
+                value = Number(this.packed % BigInt(size));
+                this.packed /= BigInt(size);
+            } else {
+                this.choices.push([1, value, size]);
+            }
+            return value;
+        }
+        // Like choose, but options become more likely each time they are used under the same name
+        learn(value, name, weights, gain) {
+            const learned = this.learned[name] ??= [...weights];
+            value = this.choose(value, learned);
+            learned[value] += gain;
+            return value;
+        }
+        flag(value, name, weights = [1, 1]) { return this.learn(value ? 1 : 0, name, weights, 2) === 1; }
+        // Any whole number; shortest when it has about as many binary digits as usual
+        number(value, name, usualBits) {
+            const size = Math.abs(value);
+            const bits = this.learn(size ? Math.floor(Math.log2(size)) + 1 : 0, name,
+                Array.from({ length: 22 }, (_, i) => Math.max(1, 12 - 3 * Math.abs(i - usualBits))), 8);
+            if (!bits) return 0;
+            const isNegative = this.pick(value < 0 ? 1 : 0, 2);
+            const top = 2 ** (bits - 1);
+            const result = top + this.pick(size - top, top);
+            return isNegative ? -result : result;
+        }
+        list(items, name, weights, codeItem) {
+            const result = [];
+            for (let i = 0; this.flag(i < items?.length, name, weights); i++) result.push(codeItem(items?.[i] ?? {}));
+            return result;
+        }
+        finish() {
+            if (this.reading) {
+                if (this.packed !== SHARE_END) throw new Error('Share link does not add up');
+                return;
+            }
+            let packed = SHARE_END;
+            this.choices.reverse().forEach(choice => {
+                const [weight, start, total] = choice.map(BigInt);
+                packed = packed / weight * total + start + packed % weight;
+            });
+            let code = '';
+            for (; packed; packed /= 64n) code = SHARE_DIGITS[Number(packed % 64n)] + code;
+            return code;
+        }
+    }
+
+    // Finds the fewest points that still draw the same curve
+    function simplifyArrow(points) {
+        const round = (p) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+        const middle = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+        // Dots about 2 pixels apart along the curve that pointsToPath draws
+        const trace = (pts) => {
+            if (pts.length === 2) pts = [pts[0], middle(...pts), pts[1]];
+            const dots = [pts[0]];
+            for (let i = 1; i < pts.length - 1; i++) {
+                const from = dots[dots.length - 1], bend = pts[i];
+                const to = i === pts.length - 2 ? pts[i + 1] : middle(bend, pts[i + 1]);
+                const steps = Math.ceil((Math.hypot(bend.x - from.x, bend.y - from.y) + Math.hypot(to.x - bend.x, to.y - bend.y)) / 2) || 1;
+                for (let step = 1; step <= steps; step++) {
+                    const t = step / steps, u = 1 - t;
+                    dots.push({ x: u * u * from.x + 2 * u * t * bend.x + t * t * to.x, y: u * u * from.y + 2 * u * t * bend.y + t * t * to.y });
+                }
+            }
+            return dots;
+        };
+        const original = trace(points);
+        for (let count = 2; count < points.length; count = Math.ceil(count * 1.2)) {
+            const targets = Array.from({ length: count }, (_, i) => original[Math.round((original.length - 1) * i / (count - 1))]);
+            let fewer = targets;
+            // Curves cut the corners at their points, so push the points outwards to make up for it
+            for (let pass = 0; pass < 4; pass++) {
+                fewer = fewer.map((p, i) => i === 0 || i === count - 1 ? p : {
+                    x: p.x + targets[i].x - (fewer[i - 1].x + 6 * p.x + fewer[i + 1].x) / 8,
+                    y: p.y + targets[i].y - (fewer[i - 1].y + 6 * p.y + fewer[i + 1].y) / 8
+                });
+            }
+            fewer = fewer.map(round);
+            const candidate = trace(fewer);
+            if (original.every(p => candidate.some(q => Math.hypot(p.x - q.x, p.y - q.y) <= SHARE_ARROW_TOLERANCE))) {
+                // Go on until nothing changes, so sharing a shared board again leaves its arrows alone
+                return simplifyArrow(fewer);
+            }
+        }
+        return points.map(round);
+    }
+
+    // Writes `state` with a new coder, or reads and returns a state with a coder made from a link
+    function codeBoard(coder, state = {}) {
+        if (coder.choose(0, [31, 1])) throw new Error('Share link is from a newer version');
+
+        const toGrid = (value) => Math.round(parseFloat(value) / GRID_SIZE);
+        const toPx = (value) => value + 'px';
+        const gridToPx = (value) => value * GRID_SIZE + 'px';
+
+        // Colors usually repeat the last one of the same kind
+        const lastColors = {};
+        const codeColor = (color, kind, usual) => {
+            const last = lastColors[kind] ?? usual;
+            const value = parseInt(/^#([0-9a-f]{6})$/i.exec(rgbToHex(color))?.[1] ?? usual.slice(1), 16);
+            const isNew = coder.flag(value !== parseInt(last.slice(1), 16), kind + 'Color', [3, 1]);
+            return lastColors[kind] = isNew ? '#' + coder.pick(value, 0x1000000).toString(16).padStart(6, '0') : last;
+        };
+        // Tile sizes are kept in steps of 2.5%, which covers the slider and what Hand picks
+        const codeScale = (scale, last, name) => {
+            const steps = Math.min(64, Math.max(10, Math.round(scale * 40)));
+            return coder.flag(steps !== Math.round(last * 40), name, [3, 1]) ? (coder.pick(steps - 10, 55) + 10) / 40 : last;
+        };
+
+        const backgroundColor = codeColor(state.backgroundColor, 'background', '#55aaff');
+        const defaultTileScale = codeScale(state.defaultTileScale, 1, 'defaultScale');
+
+        // Tiles mostly form rows, so each one is described by how it follows the previous one
+        const used = Array(SHARE_FACE_SLOTS).fill(0);
+        let last = { rotation: 0, flipped: false, dora: false, scale: defaultTileScale };
+        let beside = { x: 5, y: 5 }, below = { x: 5, y: 5 }; // Where the row, or a new row, would continue
+        let isColumn = false, isSorted = false;
+        let rowLength = 0, lastRowLength = -1;
+        const tiles = coder.list(state.tiles, 'tile', [1, 6], t => {
+            // Position: 0 continues the row, 1 starts the row below, 2 and 3 are the same but some distance off
+            const x = toGrid(t.left), y = toGrid(t.top);
+            const distance = (spot) => Math.abs(x - spot.x) + Math.abs(y - spot.y);
+            const isBelow = distance(below) < distance(beside);
+            const move = coder.learn((isBelow ? 1 : 0) + (distance(isBelow ? below : beside) ? 2 : 0),
+                rowLength === lastRowLength ? 'moveAtRowEnd' : 'move', [8, 1, 1, 1], 4);
+            const position = { ...(move % 2 ? below : beside) };
+            if (move >= 2) {
+                position.x += coder.number(x - position.x, 'tileX', 3);
+                position.y += coder.number(y - position.y, 'tileY', 3);
+            }
+            const isNewRow = move !== 0 || rowLength === 0;
+
+            // Look: usually the same as the previous tile
+            const turn = (t.rotation - last.rotation + 360) % 360 / 90;
+            const scaleChanged = Math.round(t.scale * 40) !== Math.round(last.scale * 40);
+            const isLookNew = turn || scaleChanged || t.flipped !== last.flipped || t.dora !== last.dora;
+            const isApart = move >= 2 || rowLength === 0;
+            const look = { ...last };
+            if (coder.flag(isLookNew, isApart ? 'lookApart' : 'look', isApart ? [2, 1] : [15, 1])) {
+                look.rotation = (last.rotation + coder.learn(turn, 'turn', [1, 1, 1, 1], 2) * 90) % 360;
+                look.flipped = coder.flag(t.flipped !== last.flipped, 'flip') !== last.flipped;
+                look.dora = coder.flag(t.dora !== last.dora, 'dora') !== last.dora;
+                look.scale = codeScale(t.scale, last.scale, 'scale');
+            }
+
+            // Face: depends on how many copies are left, and hands are usually sorted
+            const faceIndex = tileImages.indexOf(t.faceSrc);
+            let weights = used.map((count, face) => face < drawableTiles.length
+                ? Math.max(1, 4 * (getTileLimit(tileImages[face]) - count)) : 1 + 16 * count);
+            if (isNewRow) {
+                isSorted = true;
+            } else if (isSorted) {
+                isSorted = coder.flag(faceIndex >= last.face, 'sorted' + Math.min(rowLength, 4), [1, 2]);
+                weights = weights.map((weight, face) => (face >= last.face) !== isSorted ? 0
+                    : isSorted ? weight * SHARE_GAP_WEIGHTS[face - last.face] : weight);
+            }
+            const face = coder.choose(faceIndex, weights);
+            if (!tileImages[face]) throw new Error('Unknown tile in share link');
+            used[face]++;
+
+            const isSideways = look.rotation % 180 !== 0;
+            const size = getTileDimensions(look.scale);
+            const width = toGrid(isSideways ? size.height : size.width);
+            const height = toGrid(isSideways ? size.width : size.height);
+            if (isNewRow) {
+                lastRowLength = rowLength;
+                rowLength = 0;
+                isColumn = isSideways;
+                below = isColumn ? { x: position.x + width, y: position.y } : { x: position.x, y: position.y + height };
+            }
+            rowLength++;
+            beside = isColumn ? { x: position.x, y: position.y + height } : { x: position.x + width, y: position.y };
+            last = { ...look, face };
+            return { ...look, src: tileImages[face], left: gridToPx(position.x), top: gridToPx(position.y) };
+        });
+
+        // Tiles set aside by Table Setup: their order is irrelevant, and they are usually
+        // exactly the ones that are missing from the board
+        const setAsideTiles = [];
+        if (coder.flag(state.setAsideTiles?.length, 'setAside', [3, 1])) {
+            drawableTiles.forEach((src, face) => {
+                const limit = getTileLimit(src);
+                const count = state.setAsideTiles?.filter(other => other === src).length;
+                for (let i = 0; i < limit && coder.flag(i < count, used[face] + i < limit ? 'missing' : 'extra'); i++) {
+                    setAsideTiles.push(src);
+                }
+            });
+        }
+
+        const pen = { x: 0, y: 0 }; // Arrows and rectangles are placed relative to the previous one
+        const arrows = coder.list(state.arrows, 'arrow', [2, 1], a => {
+            const source = coder.reading ? [] : simplifyArrow(a.points);
+            const color = codeColor(a.color, 'arrow', '#4caf50');
+            const step = { x: 0, y: 0 };
+            const points = [];
+            for (let i = 0; i < 2 || coder.flag(i < source.length, 'bend'); i++) {
+                const [name, usualBits] = [['arrowStart', 9], ['arrowSpan', 6]][i] ?? ['arrowBend', 3];
+                // Bends are gentle, so guess that each step repeats the one before
+                step.x += coder.number(source[i]?.x - pen.x - step.x, name, usualBits);
+                step.y += coder.number(source[i]?.y - pen.y - step.y, name, usualBits);
+                pen.x += step.x; pen.y += step.y;
+                if (i === 0) step.x = step.y = 0;
+                points.push({ ...pen });
+            }
+            return { color, points };
+        });
+
+        let lastFontSize = 16;
+        let lastSymbol = 0x5000; // Near the most common kanji
+        const texts = coder.list(state.texts, 'text', [2, 1], t => {
+            const left = gridToPx(coder.number(toGrid(t.left), 'textX', 6));
+            const top = gridToPx(coder.number(toGrid(t.top), 'textY', 6));
+            const color = codeColor(t.color, 'text', '#ffffff');
+            const fontSize = Math.round(parseFloat(t.fontSize)) || 16;
+            if (coder.flag(fontSize !== lastFontSize, 'fontSize', [3, 1])) {
+                lastFontSize += coder.number(fontSize - lastFontSize, 'fontSizeChange', 4);
+            }
+            let wasLetter = true;
+            const letters = coder.list(t.text === undefined ? [] : [...t.text], 'letter', [1, 12], letter => {
+                const index = SHARE_LETTERS.indexOf(letter);
+                wasLetter = coder.flag(index >= 0, wasLetter ? 'letterAfterLetter' : 'letterAfterSymbol', wasLetter ? [1, 15] : [1, 1]);
+                if (wasLetter) return SHARE_LETTERS[coder.learn(index, 'letters', SHARE_LETTER_WEIGHTS, 6)];
+                lastSymbol += coder.number(coder.reading ? 0 : letter.codePointAt(0) - lastSymbol, 'symbol', 11);
+                return String.fromCodePoint(lastSymbol);
+            });
+            return { left, top, color, fontSize: toPx(lastFontSize), text: letters.join('') };
+        });
+
+        const rects = coder.list(state.rects, 'rect', [2, 1], r => {
+            const [left, top, width, height] = [r.left, r.top, r.width, r.height]
+                .map((value, i) => toPx(coder.number(Math.round(parseFloat(value)), ...(i < 2 ? ['rectPosition', 9] : ['rectSize', 7]))));
+            return { left, top, width, height, color: codeColor(r.color, 'rect', backgroundColor) };
+        });
+
+        return { backgroundColor, defaultTileScale, tiles, setAsideTiles, arrows, texts, rects };
+    }
+
+    function encodeBoardState(state) {
+        const coder = new ShareCoder();
+        codeBoard(coder, state);
+        return coder.finish();
+    }
+    // Throws if the link is damaged, cut short or from a newer version
+    function decodeBoardState(code) {
+        const coder = new ShareCoder(code);
+        const state = codeBoard(coder);
+        coder.finish();
+        return state;
+    }
+
+    function showNotice(message) { boardNotice.textContent = message; boardNotice.hidden = false; }
+    function hideNotice() { boardNotice.hidden = true; }
+
+    async function shareBoard() {
+        const state = getBoardState();
+        if (![state.tiles, state.arrows, state.texts, state.rects].some(items => items.length)) {
+            alert('The board is empty. Add something to share first.');
+            return;
+        }
+        // A copy opened from disk has no address that works for anyone else, so point at the live site
+        const page = location.protocol === 'file:' ? SHARE_SITE
+            : (location.origin + location.pathname).replace(/index\.html$/, '');
+        const url = page + '#' + encodeBoardState(state);
+        try {
+            await navigator.clipboard.writeText(url);
+        } catch (err) {
+            prompt('Copy this link to share the board:', url);
+            return;
+        }
+        shareButton.textContent = 'Link copied!';
+        setTimeout(() => { shareButton.textContent = 'Share Link'; }, 2000);
+    }
+
+    function openSharedBoard() {
+        if (location.hash.length < 2) return;
+        hideNotice();
+        let state;
+        try {
+            state = decodeBoardState(location.hash.slice(1));
+        } catch (err) {
+            console.error(err);
+            showNotice('This share link is damaged or incomplete. Ask for a new one.');
+            return;
+        }
+        restoreBoardState(state);
+        // Positions are in pixels, so a board made in a bigger window can run off the edge of this one
+        const boardRect = board.getBoundingClientRect();
+        const isCutOff = [...board.querySelectorAll('.tile, .text-element, .hide-rect, .visible-path')].some(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.right > boardRect.right || rect.bottom > boardRect.bottom;
+        });
+        if (isCutOff) showNotice('Part of this board is outside your window. Zoom out (Ctrl and -) to see all of it.');
+    }
+
+    shareButton.addEventListener('click', shareBoard);
+    boardNotice.addEventListener('click', hideNotice);
+    window.addEventListener('resize', hideNotice);
+    // Pasting a link into an open tab only changes the hash. Like Load, this counts as one board edit
+    window.addEventListener('hashchange', () => { openSharedBoard(); recordBoardEdit(); });
+
     // --- OTHER BUTTONS ---
     document.getElementById('clear-board-button').addEventListener('click', () => {
       cancelPasteGhost();
@@ -1679,6 +2060,7 @@
     
     populateLoadList();
     updateDrawCounter();
+    openSharedBoard();
     currentSnapshot = getHistorySnapshot();
     window.addEventListener('contextmenu', e => e.preventDefault(), true);
   </script>
