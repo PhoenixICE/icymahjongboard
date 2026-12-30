@@ -54,26 +54,60 @@
     .tool-button:hover:not(.active) {
       background: #555;
     }
-    #text-options, #rect-options {
+    #help-dialog {
+      width: min(330px, calc(100vw - 64px));
+      padding: 16px;
+      color: white;
+      background: #222;
+      border: 1px solid #555;
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+    #help-dialog::backdrop { background: #0008; }
+    #help-title { margin: 0; font-size: 1rem; }
+    .help-shortcuts {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      align-items: baseline;
+      margin: 12px 0;
+    }
+    .help-shortcuts dd { margin: 0; }
+    .help-shortcuts kbd {
+      display: inline-block;
+      padding: 1px 4px;
+      border: 1px solid #777;
+      border-radius: 3px;
+    }
+    .right-click-icon {
+      display: inline-block;
+      width: 12px;
+      height: 16px;
+      border: 1px solid currentColor;
+      border-radius: 5px;
+      background: linear-gradient(#8ad68d, #8ad68d) right top / 50% 40% no-repeat;
+      vertical-align: middle;
+    }
+    #text-options, #arrow-options, #rect-options, #tile-size-options {
       padding: 10px;
       border-top: 1px solid #444;
       margin-top: 5px;
     }
-    #text-options label, #rect-options label {
+    #text-options label, #arrow-options label, #rect-options label, #tile-size-options label {
         display: inline-block;
         margin: 0 5px 5px 0;
         font-size: 0.9em;
         vertical-align: middle;
     }
-    #text-options .option-row, #rect-options .option-row {
+    #text-options .option-row, #arrow-options .option-row, #rect-options .option-row, #tile-size-options .option-row {
         display: flex;
         align-items: center;
         margin-bottom: 8px;
     }
-    #text-options .option-row label, #rect-options .option-row label {
+    #text-options .option-row label, #arrow-options .option-row label, #rect-options .option-row label, #tile-size-options .option-row label {
         flex-basis: 50px;
     }
-    #text-options input[type="color"], #rect-options input[type="color"] {
+    #text-options input[type="color"], #arrow-options input[type="color"], #rect-options input[type="color"] {
         padding: 0;
         border: 1px solid #555;
         vertical-align: middle;
@@ -96,6 +130,26 @@
         flex-wrap: wrap;
         justify-content: center;
     }
+    #tile-size-options {
+        margin-top: 0;
+    }
+    #tile-size-slider {
+        flex: 1;
+        min-width: 0;
+        accent-color: #4CAF50;
+    }
+    #tile-size-value {
+        min-width: 38px;
+        text-align: right;
+        color: white;
+        font-size: 0.9em;
+    }
+    #tile-size-help {
+        display: block;
+        color: #aaa;
+        font-size: 0.75em;
+        line-height: 1.35;
+    }
     #board {
       flex: 1;
       position: relative;
@@ -116,8 +170,8 @@
       align-items: center;
     }
     .tile img {
-        width: 80px;
-        height: 129px;
+        width: 100%;
+        height: 100%;
         display: block;
         pointer-events: none;
         transition: transform 0.2s ease-in-out;
@@ -129,6 +183,10 @@
     .tile.selected {
       border-color: #4CAF50;
       box-shadow: 0 0 10px #4CAF50;
+    }
+    .tile.dora-indicator {
+      border-color: #ffd54f;
+      box-shadow: 0 0 10px rgba(255, 213, 79, 0.9);
     }
     .selection-box {
       position: absolute;
@@ -156,6 +214,7 @@
     }
     .text-element {
       position: absolute;
+      white-space: pre-wrap;
       color: white;
       font-size: 16px;
       font-family: Arial, sans-serif;
@@ -300,6 +359,12 @@
     <div id="tools">
       <button class="tool-button active" id="select-tool">Select</button>
       <button class="tool-button" id="arrow-tool">Arrow</button>
+      <div id="arrow-options" style="display: none;">
+        <div class="option-row">
+          <label for="arrow-color">Color:</label>
+          <input type="color" id="arrow-color" value="#4CAF50" aria-label="Arrow color">
+        </div>
+      </div>
       <button class="tool-button" id="text-tool">Text</button>
        <div id="text-options" style="display: none;">
         <div class="option-row">
@@ -318,12 +383,23 @@
               <input type="color" id="rect-color" value="#55aaff">
           </div>
       </div>
+      <button class="tool-button" id="table-setup-button" title="Create four hands and a wall">Table Setup</button>
       <button class="tool-button" id="generate-hand-button">Hand</button>
       <button class="tool-button" id="generate-tile-button">Draw</button>
       <button class="tool-button" id="clear-board-button">Clear</button>
       <button class="tool-button" id="rotate-button">Rotate (R)</button>
+      <button type="button" class="tool-button" id="undo-button" disabled>Undo</button>
+      <button type="button" class="tool-button" id="redo-button" disabled>Redo</button>
+      <button type="button" class="tool-button" id="help-button" aria-haspopup="dialog" aria-controls="help-dialog">Help</button>
     </div>
     <div id="tile-palette"></div>
+    <div id="tile-size-options">
+      <div class="option-row">
+        <label for="tile-size-slider">Size:</label>
+        <input type="range" id="tile-size-slider" min="25" max="160" step="5" value="100">
+        <output id="tile-size-value" for="tile-size-slider">100%</output>
+      </div>
+    </div>
     <div id="save-load-controls">
       <label for="save-name-input">Save Current State</label>
       <input type="text" id="save-name-input" placeholder="Enter name...">
@@ -358,27 +434,63 @@
       <path stroke="#4CAF50" stroke-width="2" fill="none" marker-end="url(#preview-arrowhead)" />
     </svg>
   </div>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <h2 id="help-title">Controls</h2>
+    <dl class="help-shortcuts">
+      <dt><span class="right-click-icon" aria-hidden="true"></span> Right click</dt><dd>Delete tile or item</dd>
+      <dt>Left click</dt><dd>Select · Add palette tile</dd>
+      <dt>Left drag</dt><dd>Move · Box select · Draw</dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + click</dt><dd>Toggle selection</dd>
+      <dt>Double-click text</dt><dd>Edit in Select mode</dd>
+      <dt><kbd>Shift</kbd> + arrow drag</dt><dd>Draw a straight arrow</dd>
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Select · Arrow · Text · Rectangle</dd>
+      <dt><kbd>R</kbd> / <kbd>F</kbd></dt><dd>Rotate / Flip tiles</dd>
+      <dt><kbd>Delete</kbd> / <kbd>Backspace</kbd></dt><dd>Delete selection</dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>A</kbd></dt><dd>Select all</dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>C</kbd></dt><dd>Copy selected tiles</dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd></dt><dd>Paste tiles, then click to place</dd>
+      <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Undo board edit</dd>
+      <dt><kbd>Ctrl</kbd> + <kbd>Y</kbd></dt><dd>Redo board edit</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Cancel paste</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Finish editing text</dd>
+      <dt><kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>New line in text</dd>
+    </dl>
+    <form method="dialog">
+      <button type="submit" class="tool-button" autofocus>Close</button>
+    </form>
+  </dialog>
   <script>
     const palette = document.getElementById('palette');
     const tilePalette = document.getElementById('tile-palette');
     const board = document.getElementById('board');
+    const helpDialog = document.getElementById('help-dialog');
+    document.getElementById('help-button').addEventListener('click', () => helpDialog.showModal());
     const selectionBox = document.getElementById('selection-box');
     const arrowPreview = document.getElementById('arrow-preview');
     const arrowPreviewPath = arrowPreview.querySelector('path');
+    const arrowPreviewHead = arrowPreview.querySelector('polygon');
     
     const selectTool = document.getElementById('select-tool');
     const arrowTool = document.getElementById('arrow-tool');
     const textTool = document.getElementById('text-tool');
     const rectTool = document.getElementById('rect-tool');
     const rotateButton = document.getElementById('rotate-button');
+    const undoButton = document.getElementById('undo-button');
+    const redoButton = document.getElementById('redo-button');
     let currentTool = 'select';
     
     const textOptionsPanel = document.getElementById('text-options');
     const textColorInput = document.getElementById('text-color');
     const fontSizeInput = document.getElementById('font-size');
 
+    const arrowOptionsPanel = document.getElementById('arrow-options');
+    const arrowColorInput = document.getElementById('arrow-color');
+
     const rectOptionsPanel = document.getElementById('rect-options');
     const rectColorInput = document.getElementById('rect-color');
+
+    const tileSizeSlider = document.getElementById('tile-size-slider');
+    const tileSizeValue = document.getElementById('tile-size-value');
 
     const saveNameInput = document.getElementById('save-name-input');
     const saveButton = document.getElementById('save-button');
@@ -395,23 +507,32 @@
     const drawableTiles = tileImages.slice(0, 37);
     let tileCounts = {};
     tileImages.forEach(tile => tileCounts[tile] = 0);
+    let setAsideTiles = [];
 
     let selections = new Set();
     let tileClipboard = [];
     let pendingPaste = null;
+    let tableSetupActive = false;
+    let wallDrawQueue = [];
     let isSelecting = false;
     let isDragging = false;
     let isDrawingArrow = false;
+    let primaryPointerDown = false;
     let arrowPoints = [];
     let selectionStart = { x: 0, y: 0 };
     let dragOffsets = new Map();
     let nextSpawnX = 50;
     let nextSpawnY = 50;
+    let defaultTileScale = 1;
+    let nextArrowId = 0;
     const GRID_SIZE = 10;
     const TILE_WIDTH = 80;
     const TILE_HEIGHT = 129;
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const TILE_PATH_PREFIX = 'docs/assets/';
+    const TILE_BACK_SRC = 'tile_38.png';
+    const TABLE_TILE_SCALE = 0.8;
+    const BOARD_TILES = '.tile[data-src]:not([data-preview])';
 
     const TILE_LIMITS = {
       'tile_05.png': 1, 'tile_15.png': 1, 'tile_25.png': 1,
@@ -427,6 +548,11 @@
 
     // Dynamic UI Update logic for standard tile generation
     function updateDrawCounter() {
+        if (tableSetupActive) {
+            const wallTilesRemaining = wallDrawQueue.filter(tile => tile.dataset.flipped === 'true').length;
+            document.getElementById('generate-tile-button').textContent = `Draw Wall (${wallTilesRemaining})`;
+            return;
+        }
         recalculateTileCounts();
         
         // Sum the tiles, but NEVER count more than the legal limit for a specific tile
@@ -443,12 +569,34 @@
     function resetTileCounts() { tileImages.forEach(tile => tileCounts[tile] = 0); }
     function recalculateTileCounts() {
       resetTileCounts();
-      document.querySelectorAll('.tile').forEach(tileContainer => {
-        const src = tileContainer.dataset.src.split('/').pop();
+      setAsideTiles.forEach(src => tileCounts[src]++);
+      board.querySelectorAll(BOARD_TILES).forEach(tileContainer => {
+        const src = (tileContainer.dataset.faceSrc || tileContainer.dataset.src).split('/').pop();
         if (tileCounts[src] !== undefined) tileCounts[src]++;
       });
     }
     function snapToGrid(value) { return Math.round(value / GRID_SIZE) * GRID_SIZE; }
+    function getTileDimensions(scale = defaultTileScale) {
+      return {
+        width: Math.max(GRID_SIZE, snapToGrid(TILE_WIDTH * scale)),
+        height: Math.max(GRID_SIZE, snapToGrid(TILE_HEIGHT * scale))
+      };
+    }
+    function getTileScale(tile) {
+      return parseFloat(tile.dataset.scale) || 1;
+    }
+    function applyTileSize(tile, scale) {
+      const normalizedScale = Math.max(0.25, Math.min(1.6, Number(scale) || 1));
+      const dimensions = getTileDimensions(normalizedScale);
+      const rotation = parseInt(tile.dataset.rotation, 10) || 0;
+      const isSideways = rotation === 90 || rotation === 270;
+      tile.dataset.scale = normalizedScale;
+      tile.style.width = (isSideways ? dimensions.height : dimensions.width) + 'px';
+      tile.style.height = (isSideways ? dimensions.width : dimensions.height) + 'px';
+      const image = tile.querySelector('img');
+      image.style.width = dimensions.width + 'px';
+      image.style.height = dimensions.height + 'px';
+    }
     function clearAllSelections() {
         selections.forEach(item => item.classList.remove('selected'));
         selections.clear();
@@ -458,6 +606,7 @@
         selections.forEach(item => { if (board.contains(item)) board.removeChild(item); });
         clearAllSelections();
         updateDrawCounter(); // ensure counts are recalibrated after explicit deletes
+        recordBoardEdit();
     }
     function rgbToHex(rgb) {
         if (!rgb || !rgb.startsWith('rgb')) return rgb;
@@ -473,7 +622,9 @@
     // --- TOOL MANAGEMENT ---
     function updateToolOptionPanels() {
         updateTextOptions();
+        updateArrowOptions();
         updateRectOptions();
+        updateTileSizeOptions();
     }
     
     function setActiveTool(toolName) {
@@ -493,35 +644,58 @@
         board.style.background = e.target.value;
     });
 
+    function updateTileSizeOptions() {
+      const selectedTiles = [...selections].filter(el => el.classList.contains('tile'));
+      const scale = selectedTiles.length ? getTileScale(selectedTiles[selectedTiles.length - 1]) : defaultTileScale;
+      const percentage = Math.round(scale * 100);
+      tileSizeSlider.value = percentage;
+      tileSizeValue.value = `${percentage}%`;
+      tileSizeValue.textContent = `${percentage}%`;
+    }
+    tileSizeSlider.addEventListener('input', () => {
+      const scale = Number(tileSizeSlider.value) / 100;
+      defaultTileScale = scale;
+      selections.forEach(item => {
+        if (item.classList.contains('tile')) applyTileSize(item, scale);
+      });
+      updateTileSizeOptions();
+    });
+    [bgColorPicker, tileSizeSlider, arrowColorInput, textColorInput, fontSizeInput, rectColorInput]
+        .forEach(input => input.addEventListener('change', recordBoardEdit));
+
     // --- TILE MANAGEMENT ---
-    function findNextSpawnPosition() {
-        const boardRect = board.getBoundingClientRect(); const buffer = 5;
-        if (nextSpawnX + TILE_WIDTH > boardRect.width) {
-            nextSpawnX = 50; nextSpawnY += TILE_HEIGHT + buffer;
+    function findNextSpawnPosition(scale = defaultTileScale) {
+        const boardRect = board.getBoundingClientRect();
+        const dimensions = getTileDimensions(scale);
+        if (nextSpawnX + dimensions.width > boardRect.width) {
+            nextSpawnX = 50; nextSpawnY += dimensions.height + GRID_SIZE;
         }
-        if (nextSpawnY + TILE_HEIGHT > boardRect.height) { nextSpawnX = 50; nextSpawnY = 50; }
+        if (nextSpawnY + dimensions.height > boardRect.height) { nextSpawnX = 50; nextSpawnY = 50; }
         const spawnPos = { x: nextSpawnX, y: nextSpawnY };
-        nextSpawnX += TILE_WIDTH; return spawnPos;
+        nextSpawnX += dimensions.width;
+        return spawnPos;
     }
     
-    function createDraggableTile({ src, left, top, rotation = 0 }) {
+    function createDraggableTile({ src, left, top, rotation = 0, scale = defaultTileScale, flipped = false, faceSrc = src, dora = false }) {
         const container = document.createElement('div');
         container.className = 'tile';
-        container.dataset.src = src;
+        if (dora) container.classList.add('dora-indicator');
+        container.dataset.src = flipped ? TILE_BACK_SRC : src;
+        container.dataset.faceSrc = faceSrc;
         container.dataset.rotation = rotation;
+        container.dataset.flipped = flipped ? 'true' : 'false';
+        container.dataset.dora = dora ? 'true' : 'false';
 
         const img = document.createElement('img');
-        img.src = TILE_PATH_PREFIX + src;
+        img.src = TILE_PATH_PREFIX + container.dataset.src;
         img.draggable = false;
         container.appendChild(img);
 
-        const isSideways = rotation === 90 || rotation === 270;
-        container.style.width = (isSideways ? TILE_HEIGHT : TILE_WIDTH) + 'px';
-        container.style.height = (isSideways ? TILE_WIDTH : TILE_HEIGHT) + 'px';
         img.style.transform = `rotate(${rotation}deg)`;
+        applyTileSize(container, scale);
 
         if (left === undefined || top === undefined) {
-            const spawnPos = findNextSpawnPosition();
+            const spawnPos = findNextSpawnPosition(scale);
             container.style.left = snapToGrid(spawnPos.x) + 'px';
             container.style.top = snapToGrid(spawnPos.y) + 'px';
         } else {
@@ -531,6 +705,51 @@
         board.appendChild(container);
         addInteractionListeners(container);
         return container;
+    }
+
+    function setTileFace(tile, src) {
+        tile.dataset.src = src;
+        tile.dataset.faceSrc = src;
+        tile.dataset.flipped = 'false';
+        tile.querySelector('img').src = TILE_PATH_PREFIX + src;
+    }
+    function setTileBack(tile) {
+        tile.dataset.src = TILE_BACK_SRC;
+        tile.dataset.flipped = 'true';
+        tile.querySelector('img').src = TILE_PATH_PREFIX + TILE_BACK_SRC;
+    }
+    function flipSelectedTiles() {
+        const selectedTiles = [...selections].filter(item => item.classList.contains('tile'));
+        if (!selectedTiles.length) return;
+
+        const tilesToDraw = selectedTiles.filter(tile => tile.dataset.flipped === 'true');
+        selectedTiles
+            .filter(tile => tile.dataset.flipped !== 'true')
+            .forEach(setTileBack);
+
+        tilesToDraw.forEach(tile => setTileFace(tile, tile.dataset.faceSrc));
+        updateDrawCounter();
+        recordBoardEdit();
+    }
+    function disableTableDrawMode() {
+        tableSetupActive = false;
+        wallDrawQueue = [];
+    }
+    function drawNextWallTile() {
+        while (wallDrawQueue.length && wallDrawQueue[0].dataset.flipped !== 'true') {
+            wallDrawQueue.shift();
+        }
+        const nextTile = wallDrawQueue.shift();
+        if (!nextTile) {
+            alert('There are no concealed tiles left in the visible wall.');
+            updateDrawCounter();
+            return;
+        }
+        setTileFace(nextTile, nextTile.dataset.faceSrc);
+        clearAllSelections();
+        selections.add(nextTile);
+        nextTile.classList.add('selected');
+        updateDrawCounter();
     }
     
     function rotateSelectedTiles() {
@@ -543,12 +762,10 @@
                 
                 const img = item.querySelector('img');
                 img.style.transform = `rotate(${newRotation}deg)`;
-
-                const isSideways = newRotation === 90 || newRotation === 270;
-                item.style.width = (isSideways ? TILE_HEIGHT : TILE_WIDTH) + 'px';
-                item.style.height = (isSideways ? TILE_WIDTH : TILE_HEIGHT) + 'px';
+                applyTileSize(item, getTileScale(item));
             }
         });
+        recordBoardEdit();
     }
 
     // --- ARROW MANAGEMENT ---
@@ -563,33 +780,57 @@
         path += ` Q ${points[i].x} ${points[i].y}, ${points[i + 1].x} ${points[i + 1].y}`;
         return path;
     }
-    function createArrow({ points }) {
+    function createArrow({ points, color = arrowColorInput.value }) {
         const svg = document.createElementNS(SVG_NS, 'svg');
         svg.classList.add('arrow'); svg.style.position = 'absolute';
         svg.style.left = 0; svg.style.top = 0; svg.style.width = '100%';
         svg.style.height = '100%'; svg.style.pointerEvents = 'none';
-        svg.arrowData = { points: JSON.parse(JSON.stringify(points)) };
+        svg.arrowData = { points: JSON.parse(JSON.stringify(points)), color };
         const defs = document.createElementNS(SVG_NS, 'defs');
         const marker = document.createElementNS(SVG_NS, 'marker');
         const polygon = document.createElementNS(SVG_NS, 'polygon');
         const pathData = pointsToPath(points);
         const visiblePath = document.createElementNS(SVG_NS, 'path');
         visiblePath.setAttribute('d', pathData); visiblePath.setAttribute('class', 'visible-path');
-        visiblePath.setAttribute('stroke', '#4CAF50'); visiblePath.setAttribute('stroke-width', '3');
+        const markerId = `arrowhead-${nextArrowId++}`;
+        visiblePath.setAttribute('stroke', color); visiblePath.setAttribute('stroke-width', '3');
         visiblePath.setAttribute('fill', 'none'); visiblePath.setAttribute('stroke-linecap', 'round');
-        visiblePath.setAttribute('stroke-linejoin', 'round'); visiblePath.setAttribute('marker-end', 'url(#arrowhead)');
+        visiblePath.setAttribute('stroke-linejoin', 'round'); visiblePath.setAttribute('marker-end', `url(#${markerId})`);
         visiblePath.style.pointerEvents = 'none';
         const hitboxPath = document.createElementNS(SVG_NS, 'path');
         hitboxPath.setAttribute('d', pathData); hitboxPath.setAttribute('stroke', 'transparent');
         hitboxPath.setAttribute('stroke-width', '15'); hitboxPath.setAttribute('fill', 'none');
         hitboxPath.setAttribute('class', 'hitbox'); hitboxPath.setAttribute('stroke-linecap', 'round');
         hitboxPath.setAttribute('stroke-linejoin', 'round');
-        marker.setAttribute('id', 'arrowhead'); marker.setAttribute('markerWidth', '10'); marker.setAttribute('markerHeight', '7');
+        marker.setAttribute('id', markerId); marker.setAttribute('markerWidth', '10'); marker.setAttribute('markerHeight', '7');
         marker.setAttribute('refX', '9'); marker.setAttribute('refY', '3.5'); marker.setAttribute('orient', 'auto-start-reverse');
-        polygon.setAttribute('points', '0 0, 10 3.5, 0 7'); polygon.setAttribute('fill', '#4CAF50');
+        polygon.setAttribute('points', '0 0, 10 3.5, 0 7'); polygon.setAttribute('fill', color);
         marker.appendChild(polygon); defs.appendChild(marker); svg.appendChild(defs); svg.appendChild(hitboxPath);
         svg.appendChild(visiblePath); board.appendChild(svg); addInteractionListeners(svg); return svg;
     }
+
+    function updateArrowOptions() {
+      const selectedArrows = [...selections].filter(el => el.classList.contains('arrow'));
+      arrowOptionsPanel.style.display = (currentTool === 'arrow' || selectedArrows.length > 0) ? 'block' : 'none';
+      if (selectedArrows.length > 0) {
+        const color = selectedArrows[selectedArrows.length - 1].arrowData.color || '#4CAF50';
+        arrowColorInput.value = color;
+        arrowPreviewPath.setAttribute('stroke', color);
+        arrowPreviewHead.setAttribute('fill', color);
+      }
+    }
+    function applyColorToSelectedArrows() {
+      const color = arrowColorInput.value;
+      arrowPreviewPath.setAttribute('stroke', color);
+      arrowPreviewHead.setAttribute('fill', color);
+      selections.forEach(arrow => {
+        if (!arrow.classList.contains('arrow')) return;
+        arrow.arrowData.color = color;
+        arrow.querySelector('.visible-path').setAttribute('stroke', color);
+        arrow.querySelector('marker polygon').setAttribute('fill', color);
+      });
+    }
+    arrowColorInput.addEventListener('input', applyColorToSelectedArrows);
 
     // --- TEXT MANAGEMENT ---
     function createTextElement({ text, left, top, color, fontSize }, event) {
@@ -612,10 +853,12 @@
             textEl.focus(); document.execCommand('selectAll', false, null);
         });
         textEl.addEventListener('blur', () => {
+            textEl.textContent = textEl.innerText;
             textEl.contentEditable = false; textEl.classList.remove('editing');
             if (textEl.textContent.trim() === '' && left === undefined) {
                 if (board.contains(textEl)) board.removeChild(textEl);
             }
+            recordBoardEdit();
         });
         textEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); textEl.blur(); }
@@ -686,6 +929,7 @@
         function stopResize() {
             document.removeEventListener('mousemove', doResize);
             document.removeEventListener('mouseup', stopResize);
+            recordBoardEdit();
         }
         document.addEventListener('mousemove', doResize);
         document.addEventListener('mouseup', stopResize, { once: true });
@@ -769,11 +1013,12 @@
         document.removeEventListener('mousemove', handleDrag);
         setTimeout(() => { isDragging = false; }, 0);
         dragOffsets.clear();
+        recordBoardEdit();
     }
 
     // --- BOARD INTERACTION (BACKGROUND) ---
     board.addEventListener('mousedown', (e) => {
-        if (e.target !== board || e.button !== 0) return;
+        if (pendingPaste || e.target !== board || e.button !== 0) return;
         if (currentTool === 'arrow') {
             isDrawingArrow = true;
             const boardRect = board.getBoundingClientRect();
@@ -803,6 +1048,7 @@
         if (arrowPoints.length >= 2) {
             const points = [...arrowPoints];
             createArrow({ points: e.shiftKey ? [points[0], points[points.length-1]] : points });
+            recordBoardEdit();
         }
         arrowPoints = [];
     }
@@ -833,6 +1079,7 @@
                     left: Math.min(startX, endX) + 'px', top: Math.min(startY, endY) + 'px',
                     width: width + 'px', height: height + 'px', color: rectColorInput.value
                 });
+                recordBoardEdit();
             }
         }
         document.addEventListener('mousemove', onMouseMove);
@@ -880,95 +1127,134 @@
     function cancelPasteGhost() {
         if (!pendingPaste) return;
         pendingPaste.ghosts.forEach(ghost => ghost.element.remove());
+        if (board.style.cursor === 'copy') board.style.cursor = pendingPaste.cursor;
         pendingPaste = null;
     }
-
     function beginPasteGhost() {
         if (!tileClipboard.length) return;
         cancelPasteGhost();
         const ghosts = tileClipboard.map(tile => {
             const ghost = document.createElement('div');
             ghost.className = 'tile';
+            ghost.dataset.preview = '';
             ghost.dataset.src = tile.src;
+            ghost.dataset.faceSrc = tile.faceSrc;
             ghost.dataset.rotation = tile.rotation;
+            ghost.dataset.flipped = tile.flipped ? 'true' : 'false';
+            ghost.dataset.dora = tile.dora ? 'true' : 'false';
+            if (tile.dora) ghost.classList.add('dora-indicator');
             ghost.style.position = 'absolute';
             ghost.style.pointerEvents = 'none';
             ghost.style.opacity = '0.45';
             ghost.style.zIndex = '999';
-            const sideways = tile.rotation === 90 || tile.rotation === 270;
-            ghost.style.width = (sideways ? TILE_HEIGHT : TILE_WIDTH) + 'px';
-            ghost.style.height = (sideways ? TILE_WIDTH : TILE_HEIGHT) + 'px';
-            const img = document.createElement('img');
-            img.src = TILE_PATH_PREFIX + tile.src;
-            img.draggable = false;
-            img.style.transform = `rotate(${tile.rotation}deg)`;
-            ghost.appendChild(img);
+            const image = document.createElement('img');
+            image.src = TILE_PATH_PREFIX + tile.src;
+            image.draggable = false;
+            image.style.transform = `rotate(${tile.rotation}deg)`;
+            ghost.appendChild(image);
+            applyTileSize(ghost, tile.scale);
             board.appendChild(ghost);
             return { element: ghost, ...tile };
         });
-        pendingPaste = { ghosts };
+        pendingPaste = { ghosts, cursor: board.style.cursor };
         board.style.cursor = 'copy';
         const boardRect = board.getBoundingClientRect();
-        if (!lastPointerX && !lastPointerY) { lastPointerX = boardRect.left + boardRect.width / 2; lastPointerY = boardRect.top + boardRect.height / 2; }
+        if (!lastPointerX && !lastPointerY) {
+            lastPointerX = boardRect.left + boardRect.width / 2;
+            lastPointerY = boardRect.top + boardRect.height / 2;
+        }
         positionPasteGhosts(lastPointerX, lastPointerY);
     }
-
-    let lastPointerX = 0, lastPointerY = 0;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
     function positionPasteGhosts(clientX, clientY) {
         if (!pendingPaste) return;
-        const rect = board.getBoundingClientRect();
-        const baseX = snapToGrid(clientX - rect.left - TILE_WIDTH / 2);
-        const baseY = snapToGrid(clientY - rect.top - TILE_HEIGHT / 2);
+        const boardRect = board.getBoundingClientRect();
+        const primaryGhost = pendingPaste.ghosts[0].element;
+        const baseX = snapToGrid(clientX - boardRect.left - primaryGhost.offsetWidth / 2);
+        const baseY = snapToGrid(clientY - boardRect.top - primaryGhost.offsetHeight / 2);
         pendingPaste.ghosts.forEach(ghost => {
             ghost.element.style.left = snapToGrid(baseX + ghost.offsetX) + 'px';
             ghost.element.style.top = snapToGrid(baseY + ghost.offsetY) + 'px';
         });
     }
-
-    board.addEventListener('mousemove', e => { lastPointerX = e.clientX; lastPointerY = e.clientY; positionPasteGhosts(e.clientX, e.clientY); });
+    board.addEventListener('mousemove', e => {
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        positionPasteGhosts(e.clientX, e.clientY);
+    });
     board.addEventListener('click', e => {
         if (!pendingPaste) return;
-        const rect = board.getBoundingClientRect();
-        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+        const boardRect = board.getBoundingClientRect();
+        if (e.clientX < boardRect.left || e.clientX > boardRect.right || e.clientY < boardRect.top || e.clientY > boardRect.bottom) return;
         e.preventDefault();
         e.stopPropagation();
-        const rects = pendingPaste.ghosts.map(ghost => ({
+        const tiles = pendingPaste.ghosts.map(ghost => ({
             src: ghost.src,
+            faceSrc: ghost.faceSrc,
             rotation: ghost.rotation,
+            scale: ghost.scale,
+            flipped: ghost.flipped,
+            dora: ghost.dora,
             left: ghost.element.style.left,
             top: ghost.element.style.top
         }));
         cancelPasteGhost();
-        rects.forEach(tile => createDraggableTile(tile));
-        board.style.cursor = '';
+        tiles.forEach(tile => createDraggableTile(tile));
         clearAllSelections();
         updateDrawCounter();
+        recordBoardEdit();
     }, true);
 
     // --- KEYBOARD SHORTCUTS ---
     document.addEventListener('keydown', (e) => {
+        if (helpDialog.open) return;
         if (e.key === 'Escape' && pendingPaste) {
-            cancelPasteGhost(); board.style.cursor = ''; return;
+            cancelPasteGhost();
+            return;
         }
-        if (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+        const key = e.key.toLowerCase();
+        const editing = e.target.isContentEditable || e.target.matches?.('input[type="text"], input[type="number"]');
+        if (e.ctrlKey && !e.altKey && !e.shiftKey && !editing && (key === 'z' || key === 'y')) {
+            e.preventDefault();
+            if (!primaryPointerDown) stepBoardHistory(key === 'z');
+            return;
+        }
+        if (editing || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || primaryPointerDown) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
             const selectedTiles = [...selections].filter(el => el.classList.contains('tile'));
             if (selectedTiles.length) {
                 e.preventDefault();
-                const parsed = selectedTiles.map(el => ({
-                    src: el.dataset.src.split('/').pop(),
-                    rotation: parseInt(el.dataset.rotation, 10) || 0,
-                    x: parseInt(el.style.left, 10) || 0,
-                    y: parseInt(el.style.top, 10) || 0
+                const parsedTiles = selectedTiles.map(tile => ({
+                    src: tile.dataset.src.split('/').pop(),
+                    faceSrc: tile.dataset.faceSrc || tile.dataset.src.split('/').pop(),
+                    rotation: parseInt(tile.dataset.rotation, 10) || 0,
+                    scale: getTileScale(tile),
+                    flipped: tile.dataset.flipped === 'true',
+                    dora: tile.dataset.dora === 'true',
+                    x: parseInt(tile.style.left, 10) || 0,
+                    y: parseInt(tile.style.top, 10) || 0
                 }));
-                const minX = Math.min(...parsed.map(t => t.x));
-                const minY = Math.min(...parsed.map(t => t.y));
-                tileClipboard = parsed.map(t => ({ src: t.src, rotation: t.rotation, offsetX: t.x - minX, offsetY: t.y - minY }));
+                const minX = Math.min(...parsedTiles.map(tile => tile.x));
+                const minY = Math.min(...parsedTiles.map(tile => tile.y));
+                tileClipboard = parsedTiles.map(tile => ({
+                    src: tile.src,
+                    faceSrc: tile.faceSrc,
+                    rotation: tile.rotation,
+                    scale: tile.scale,
+                    flipped: tile.flipped,
+                    dora: tile.dora,
+                    offsetX: tile.x - minX,
+                    offsetY: tile.y - minY
+                }));
             }
             return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
-            if (tileClipboard.length) { e.preventDefault(); beginPasteGhost(); }
+            if (tileClipboard.length) {
+                e.preventDefault();
+                beginPasteGhost();
+            }
             return;
         }
         if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelectedItems(); }
@@ -980,6 +1266,10 @@
             e.preventDefault();
             rotateSelectedTiles();
         }
+        else if (e.key.toLowerCase() === 'f') {
+            e.preventDefault();
+            flipSelectedTiles();
+        }
         else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault(); clearAllSelections();
             document.querySelectorAll('.tile, .text-element, .arrow, .hide-rect').forEach(el => {
@@ -988,6 +1278,57 @@
             updateToolOptionPanels();
         }
     });
+
+    // --- BOARD HISTORY ---
+    const HISTORY_LIMIT = 100;
+    const undoHistory = [];
+    const redoHistory = [];
+    let currentSnapshot;
+
+    function getHistorySnapshot() {
+        return JSON.stringify({
+            ...getBoardState(),
+            nextSpawnX,
+            nextSpawnY,
+            tileTextOrder: [...board.querySelectorAll(`${BOARD_TILES}, .text-element`)]
+                .map(el => el.classList.contains('tile'))
+        });
+    }
+
+    function updateHistoryButtons() {
+        undoButton.disabled = undoHistory.length === 0;
+        redoButton.disabled = redoHistory.length === 0;
+    }
+
+    function recordBoardEdit() {
+        const snapshot = getHistorySnapshot();
+        if (snapshot === currentSnapshot) return;
+        undoHistory.push(currentSnapshot);
+        if (undoHistory.length > HISTORY_LIMIT) undoHistory.shift();
+        currentSnapshot = snapshot;
+        redoHistory.length = 0;
+        updateHistoryButtons();
+    }
+
+    function stepBoardHistory(undo) {
+        const from = undo ? undoHistory : redoHistory;
+        const to = undo ? redoHistory : undoHistory;
+        if (!from.length) return;
+        to.push(currentSnapshot);
+        currentSnapshot = from.pop();
+        restoreBoardState(JSON.parse(currentSnapshot));
+        updateHistoryButtons();
+    }
+
+    undoButton.addEventListener('click', () => stepBoardHistory(true));
+    redoButton.addEventListener('click', () => stepBoardHistory(false));
+    document.addEventListener('mousedown', e => {
+        if (e.button === 0) primaryPointerDown = true;
+    }, true);
+    document.addEventListener('mouseup', e => {
+        if (e.button === 0) primaryPointerDown = false;
+    }, true);
+    window.addEventListener('blur', () => { primaryPointerDown = false; });
 
     // --- SAVE AND LOAD ---
     const STORAGE_PREFIX = 'mahjong_state_';
@@ -998,15 +1339,24 @@
             arrows: [], 
             texts: [], 
             rects: [],
-            backgroundColor: bgColorPicker.value // Track custom color
+            setAsideTiles,
+            backgroundColor: bgColorPicker.value,
+            defaultTileScale
         };
-        document.querySelectorAll('.tile').forEach(t => state.tiles.push({ 
+        board.querySelectorAll(BOARD_TILES).forEach(t => state.tiles.push({
             src: t.dataset.src, 
+            faceSrc: t.dataset.faceSrc || t.dataset.src,
             left: t.style.left, 
             top: t.style.top,
-            rotation: parseInt(t.dataset.rotation, 10) || 0
+            rotation: parseInt(t.dataset.rotation, 10) || 0,
+            scale: getTileScale(t),
+            flipped: t.dataset.flipped === 'true',
+            dora: t.dataset.dora === 'true'
         }));
-        document.querySelectorAll('.arrow').forEach(a => state.arrows.push({ points: a.arrowData.points }));
+        document.querySelectorAll('.arrow').forEach(a => state.arrows.push({
+            points: a.arrowData.points,
+            color: a.arrowData.color || '#4CAF50'
+        }));
         document.querySelectorAll('.text-element').forEach(t => state.texts.push({
             text: t.textContent, left: t.style.left, top: t.style.top,
             color: t.style.color, fontSize: t.style.fontSize
@@ -1040,21 +1390,36 @@
         if (!name) { alert('Please select a state to load.'); return; }
         const stateJSON = localStorage.getItem(STORAGE_PREFIX + name);
         if (!stateJSON) { alert('Error: Could not find saved state.'); return; }
-        const state = JSON.parse(stateJSON);
-        
+        restoreBoardState(JSON.parse(stateJSON));
+        recordBoardEdit();
+    }
+
+    function restoreBoardState(state) {
+        cancelPasteGhost();
         // Safeguard backward compatibility for old states missing backgroundColor
         const loadedBgColor = state.backgroundColor || '#55aaff';
         board.style.background = loadedBgColor;
         bgColorPicker.value = rgbToHex(loadedBgColor);
+        defaultTileScale = state.defaultTileScale || 1;
+        setAsideTiles = state.setAsideTiles ?? [];
+        updateTileSizeOptions();
 
         board.querySelectorAll('.tile, .arrow, .text-element, .hide-rect').forEach(el => el.remove());
         clearAllSelections();
-        nextSpawnX = 50; nextSpawnY = 50;
+        nextSpawnX = state.nextSpawnX ?? 50;
+        nextSpawnY = state.nextSpawnY ?? 50;
         
-        if (state.tiles) state.tiles.forEach(t => createDraggableTile(t));
+        const tiles = (state.tiles ?? []).map(t => createDraggableTile(t));
         if (state.arrows) state.arrows.forEach(a => createArrow(a));
-        if (state.texts) state.texts.forEach(t => createTextElement(t));
+        const texts = (state.texts ?? []).map(t => createTextElement(t));
         if (state.rects) state.rects.forEach(r => createHideRect(r));
+        if (state.tileTextOrder) {
+            let tileIndex = 0;
+            let textIndex = 0;
+            state.tileTextOrder.forEach(isTile => {
+                board.appendChild(isTile ? tiles[tileIndex++] : texts[textIndex++]);
+            });
+        }
         
         updateDrawCounter();
     }
@@ -1091,77 +1456,181 @@
 
     // --- OTHER BUTTONS ---
     document.getElementById('clear-board-button').addEventListener('click', () => {
+      cancelPasteGhost();
       clearAllSelections();
       board.querySelectorAll('.tile, .arrow, .text-element, .hide-rect').forEach(el => el.remove());
-      resetTileCounts(); nextSpawnX = 50; nextSpawnY = 50;
+      setAsideTiles = [];
+      nextSpawnX = 50; nextSpawnY = 50;
       updateDrawCounter();
+      recordBoardEdit();
     });
 
-    // Prevent the click generated after a palette drag from also auto-spawning.
-    let suppressPaletteClick = false;
+    function shuffle(items) {
+      for (let index = items.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [items[index], items[swapIndex]] = [items[swapIndex], items[index]];
+      }
+      return items;
+    }
+    function createTileStock() {
+      const stock = [];
+      drawableTiles.forEach(tile => {
+        for (let count = 0; count < getTileLimit(tile); count++) stock.push(tile);
+      });
+      return shuffle(stock);
+    }
+    function clearTilesForPreset() {
+      clearAllSelections();
+      board.querySelectorAll('.tile').forEach(tile => tile.remove());
+      setAsideTiles = [];
+      nextSpawnX = 50;
+      nextSpawnY = 50;
+    }
+    function addPresetHand(tiles, { x, y, rotation, scale, vertical = false, flipped = false }) {
+      const dimensions = getTileDimensions(scale);
+      tiles.sort((a, b) => tileImages.indexOf(a) - tileImages.indexOf(b)).forEach((src, index) => {
+        createDraggableTile({
+          src,
+          left: snapToGrid(x + (vertical ? 0 : index * dimensions.width)) + 'px',
+          top: snapToGrid(y + (vertical ? index * dimensions.width : 0)) + 'px',
+          rotation,
+          scale,
+          flipped
+        });
+      });
+    }
+    function addWallSide(faceTiles, { side, stackCount, scale, doraIndex = -1 }) {
+      const boardRect = board.getBoundingClientRect();
+      const dimensions = getTileDimensions(scale);
+      const edge = 20;
+      const gap = GRID_SIZE;
+      const isHorizontal = side === 'top' || side === 'bottom';
+      const start = (isHorizontal ? boardRect.width : boardRect.height) / 2 - (stackCount * dimensions.width) / 2;
+      for (let layer = 0; layer < 2; layer++) {
+        for (let index = 0; index < stackCount; index++) {
+          const faceSrc = faceTiles.shift();
+          const tileIndex = layer * stackCount + index;
+          let left;
+          let top;
+          let rotation;
+          if (side === 'top') {
+            left = start + index * dimensions.width;
+            top = edge + dimensions.height + gap + layer * dimensions.height;
+            rotation = 0;
+          } else if (side === 'bottom') {
+            left = start + index * dimensions.width;
+            top = boardRect.height - edge - dimensions.height - gap - (2 - layer) * dimensions.height;
+            rotation = 180;
+          } else if (side === 'left') {
+            left = edge + dimensions.height + gap + layer * dimensions.height;
+            top = start + index * dimensions.width;
+            rotation = 90;
+          } else {
+            left = boardRect.width - edge - dimensions.height - gap - (2 - layer) * dimensions.height;
+            top = start + index * dimensions.width;
+            rotation = 270;
+          }
+          createDraggableTile({
+            src: faceSrc,
+            faceSrc,
+            left: snapToGrid(left) + 'px',
+            top: snapToGrid(top) + 'px',
+            rotation,
+            scale,
+            flipped: tileIndex !== doraIndex,
+            dora: tileIndex === doraIndex
+          });
+        }
+      }
+    }
+    function createTableSetup() {
+      clearTilesForPreset();
+      const stock = createTileStock();
+      const boardRect = board.getBoundingClientRect();
+      const scale = TABLE_TILE_SCALE;
+      const dimensions = getTileDimensions(scale);
+      const edge = 20;
+      const handSpan = 13 * dimensions.width;
+      const centerX = boardRect.width / 2 - handSpan / 2;
+      const centerY = boardRect.height / 2 - handSpan / 2;
+
+      addPresetHand(stock.splice(0, 13), { x: centerX, y: boardRect.height - edge - dimensions.height, rotation: 0, scale });
+      addPresetHand(stock.splice(0, 13), { x: centerX, y: edge, rotation: 180, scale, flipped: true });
+      addPresetHand(stock.splice(0, 13), { x: edge, y: centerY, rotation: 90, scale, vertical: true, flipped: true });
+      addPresetHand(stock.splice(0, 13), { x: boardRect.width - edge - dimensions.height, y: centerY, rotation: 270, scale, vertical: true, flipped: true });
+
+      // The shortened table follows the live draw order: the player's wall is
+      // empty, 24 tiles have been taken from the left wall, then the far and
+      // right walls remain intact. The visible wall therefore contains 60 tiles.
+      setAsideTiles = stock.splice(0, 24);
+      const leftWall = stock.splice(0, 4);
+      const farWall = stock.splice(0, 28);
+      const rightWall = stock.splice(0, 28);
+      addWallSide(leftWall, { side: 'left', stackCount: 2, scale });
+      addWallSide(farWall, { side: 'top', stackCount: 14, scale });
+      // The Dora indicator is the third tile from the bottom of the inner left row.
+      addWallSide(rightWall, { side: 'right', stackCount: 14, scale, doraIndex: 11 });
+      updateDrawCounter();
+      recordBoardEdit();
+    }
+    document.getElementById('table-setup-button').addEventListener('click', createTableSetup);
 
     // --- INITIALIZATION ---
+    let suppressPaletteClick = false;
     tileImages.forEach(src => {
         const img = document.createElement('img');
         img.src = TILE_PATH_PREFIX + src;
         img.draggable = false;
-        // Drag from the palette to place a tile precisely; a simple click keeps
-        // the original auto-spawn behavior.
         let paletteDrag = null;
         img.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
-            paletteDrag = {
-                startX: e.clientX,
-                startY: e.clientY,
-                started: false,
-                preview: null
-            };
-
-            const onMove = (moveE) => {
+            paletteDrag = { startX: e.clientX, startY: e.clientY, started: false, preview: null };
+            const onMove = (moveEvent) => {
                 if (!paletteDrag) return;
-                const dx = moveE.clientX - paletteDrag.startX;
-                const dy = moveE.clientY - paletteDrag.startY;
+                const dx = moveEvent.clientX - paletteDrag.startX;
+                const dy = moveEvent.clientY - paletteDrag.startY;
                 if (!paletteDrag.started && Math.hypot(dx, dy) > 5) {
                     paletteDrag.started = true;
-                    paletteDrag.preview = document.createElement('div');
-                    paletteDrag.preview.className = 'tile';
-                    paletteDrag.preview.style.pointerEvents = 'none';
-                    paletteDrag.preview.style.opacity = '0.8';
-                    const previewImg = document.createElement('img');
-                    previewImg.src = TILE_PATH_PREFIX + src;
-                    previewImg.draggable = false;
-                    paletteDrag.preview.appendChild(previewImg);
-                    board.appendChild(paletteDrag.preview);
+                    const preview = document.createElement('div');
+                    preview.className = 'tile';
+                    preview.style.pointerEvents = 'none';
+                    preview.style.opacity = '0.8';
+                    preview.dataset.rotation = '0';
+                    const previewImage = document.createElement('img');
+                    previewImage.src = TILE_PATH_PREFIX + src;
+                    previewImage.draggable = false;
+                    preview.appendChild(previewImage);
+                    applyTileSize(preview, defaultTileScale);
+                    board.appendChild(preview);
+                    paletteDrag.preview = preview;
                 }
                 if (paletteDrag.started && paletteDrag.preview) {
                     const boardRect = board.getBoundingClientRect();
-                    const x = moveE.clientX - boardRect.left - TILE_WIDTH / 2;
-                    const y = moveE.clientY - boardRect.top - TILE_HEIGHT / 2;
+                    const x = moveEvent.clientX - boardRect.left - paletteDrag.preview.offsetWidth / 2;
+                    const y = moveEvent.clientY - boardRect.top - paletteDrag.preview.offsetHeight / 2;
                     paletteDrag.preview.style.left = snapToGrid(x) + 'px';
                     paletteDrag.preview.style.top = snapToGrid(y) + 'px';
                 }
             };
-
-            const onUp = (upE) => {
+            const onUp = (upEvent) => {
                 document.removeEventListener('mousemove', onMove);
                 document.removeEventListener('mouseup', onUp);
                 if (!paletteDrag) return;
                 const drag = paletteDrag;
                 paletteDrag = null;
-                if (drag.started) {
-                    const boardRect = board.getBoundingClientRect();
-                    const x = snapToGrid(upE.clientX - boardRect.left - TILE_WIDTH / 2);
-                    const y = snapToGrid(upE.clientY - boardRect.top - TILE_HEIGHT / 2);
-                    if (drag.preview) drag.preview.remove();
-                    // Only place when released on the board.
-                    if (upE.clientX >= boardRect.left && upE.clientX <= boardRect.right &&
-                        upE.clientY >= boardRect.top && upE.clientY <= boardRect.bottom) {
-                        createDraggableTile({ src, left: x + 'px', top: y + 'px' });
-                        updateDrawCounter();
-                    }
-                    suppressPaletteClick = true;
-                    setTimeout(() => { suppressPaletteClick = false; }, 0);
+                if (!drag.started) return;
+                const boardRect = board.getBoundingClientRect();
+                const x = snapToGrid(upEvent.clientX - boardRect.left - drag.preview.offsetWidth / 2);
+                const y = snapToGrid(upEvent.clientY - boardRect.top - drag.preview.offsetHeight / 2);
+                drag.preview.remove();
+                if (upEvent.clientX >= boardRect.left && upEvent.clientX <= boardRect.right &&
+                    upEvent.clientY >= boardRect.top && upEvent.clientY <= boardRect.bottom) {
+                    createDraggableTile({ src, left: x + 'px', top: y + 'px' });
+                    updateDrawCounter();
+                    recordBoardEdit();
                 }
+                suppressPaletteClick = true;
+                setTimeout(() => { suppressPaletteClick = false; }, 0);
             };
             document.addEventListener('mousemove', onMove);
             document.addEventListener('mouseup', onUp);
@@ -1170,23 +1639,32 @@
             if (suppressPaletteClick) return;
             createDraggableTile({ src });
             updateDrawCounter();
+            recordBoardEdit();
         });
         tilePalette.appendChild(img);
     });
 
     document.getElementById('generate-hand-button').addEventListener('click', () => {
-      clearAllSelections(); board.querySelectorAll('.tile').forEach(t => t.remove());
-      nextSpawnX = 50; nextSpawnY = 50; resetTileCounts();
-      const hand = []; let attempts = 0;
-      while (hand.length < 14 && attempts < 1000) {
-        const tile = drawableTiles[Math.floor(Math.random() * drawableTiles.length)];
-        if (tileCounts[tile] < getTileLimit(tile)) { 
-            tileCounts[tile]++; hand.push(tile); 
-        }
-        attempts++;
-      }
-      hand.sort((a, b) => tileImages.indexOf(a) - tileImages.indexOf(b)).forEach(src => createDraggableTile({ src }));
+      clearTilesForPreset();
+      const stock = createTileStock();
+      const hand = stock.splice(0, 13);
+      const drawnTile = stock.shift();
+      const tileCount = hand.length + 1;
+      const boardWidth = board.clientWidth;
+      const maxTileWidth = Math.floor((boardWidth - GRID_SIZE) / (tileCount * GRID_SIZE)) * GRID_SIZE;
+      const scale = Math.max(0.25, Math.min(defaultTileScale, maxTileWidth / TILE_WIDTH));
+      const { width } = getTileDimensions(scale);
+      const handWidth = tileCount * width + GRID_SIZE;
+      const availableMargin = Math.floor((boardWidth - handWidth) / GRID_SIZE) * GRID_SIZE;
+      const x = Math.max(0, Math.min(nextSpawnX, availableMargin));
+      const y = nextSpawnY;
+      const drawX = x + hand.length * width + GRID_SIZE;
+
+      addPresetHand(hand, { x, y, rotation: 0, scale });
+      createDraggableTile({ src: drawnTile, left: drawX + 'px', top: y + 'px', scale });
+      nextSpawnX = drawX + width;
       updateDrawCounter();
+      recordBoardEdit();
     });
 
     document.getElementById('generate-tile-button').addEventListener('click', () => {
@@ -1196,10 +1674,12 @@
       const tile = eligibleTiles[Math.floor(Math.random() * eligibleTiles.length)];
       tileCounts[tile]++; createDraggableTile({ src: tile });
       updateDrawCounter();
+      recordBoardEdit();
     });
     
     populateLoadList();
     updateDrawCounter();
+    currentSnapshot = getHistorySnapshot();
     window.addEventListener('contextmenu', e => e.preventDefault(), true);
   </script>
 </body>
